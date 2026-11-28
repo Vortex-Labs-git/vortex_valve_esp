@@ -27,6 +27,7 @@
 #include "eeprom_fn/schedule_storage.h" 
 
 #include "main_fn/main_process.h"
+#include "log_fn/device_log.h"
 
 /**
  * @brief Task execution period in milliseconds
@@ -434,6 +435,7 @@ void valve_sync_process(void *pvParameters)
             if (!sensor_online) {
                 target_angle = SENSOR_FAILSAFE_ANGLE;
                 ESP_LOGW(TAG_SENSOR, "Sensor offline -> closing valve (fail safe)");
+                DLOG_ERROR("Sensor offline -> closing valve (fail safe)");
             }
             else if (sdata.sensor_value <= 0.0f) {
                 ESP_LOGI(TAG_SENSOR, "Sensor value %.2f not > 0 - holding position",
@@ -473,6 +475,8 @@ void valve_sync_process(void *pvParameters)
                     ESP_LOGW(TAG_SENSOR,
                              "Sensor value %.2f matches no rule (%d rule(s)) -> closing valve",
                              value, rule_count);
+                    DLOG_ERROR("Sensor value %.2f matches no rule (%d rule(s)) -> closing valve",
+                               value, rule_count);
                 }
             }
 
@@ -609,6 +613,7 @@ void schedule_save_task(void *pvParameters) {
                 xSemaphoreGive(scheduleMutex);
             } else {
                 ESP_LOGE(TAG_SCHEDULE,"SCHEDULE_TASK: Failed to save schedule\n");
+                DLOG_ERROR("Schedule save failed");
             }
         }
 
