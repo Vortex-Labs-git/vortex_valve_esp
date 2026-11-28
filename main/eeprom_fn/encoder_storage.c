@@ -29,6 +29,7 @@ esp_err_t valve_calib_save(ValveCalib *calib)
     err = nvs_open(CALIB_NVS_NAMESPACE, NVS_READWRITE, &handle);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NVS open failed");
+        DLOG_ERROR("NVS open failed, Calibration save failed");
         return err;
     }
 
@@ -36,6 +37,7 @@ esp_err_t valve_calib_save(ValveCalib *calib)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to write blob");
         nvs_close(handle);
+        DLOG_ERROR("Failed to write blob, Calibration save failed");
         return err;
     }
 
@@ -48,6 +50,7 @@ esp_err_t valve_calib_save(ValveCalib *calib)
         DLOG_INFO("Motor calibration updated: close %.0f, open %.0f", calib->close_limit_encode, calib->open_limit_encode);
     } else {
         ESP_LOGE(TAG, "Commit failed");
+        DLOG_ERROR("Commit failed, Calibration save failed");
     }
 
     return err;
@@ -109,6 +112,7 @@ void load_eeprom_calibration(void)
     } else {
 
         ESP_LOGW(TAG, "Using default calibration (1500 - 2500)");
+        DLOG_WARN("Using default calibration (1500 - 2500)");
 
         xSemaphoreTake(valveMutex, portMAX_DELAY);
 

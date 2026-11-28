@@ -17,6 +17,7 @@
 #include "esp_log.h"
 
 #include "id_storage.h"
+#include "log_fn/device_log.h"
 
 
 /* ======================================================================== */
@@ -59,6 +60,7 @@ esp_err_t id_storage_load(void) {
     err = nvs_open(ID_NVS_NAMESPACE, NVS_READONLY, &handle);
     if (err != ESP_OK) {
         ESP_LOGW(TAG_ID, "No stored identity, seeding from menuconfig");
+        DLOG_WARN("No stored identity, seeding from menuconfig");
         id_storage_restore_default();
         return ESP_OK;
     }
@@ -68,12 +70,14 @@ esp_err_t id_storage_load(void) {
 
     if (err != ESP_OK) {
         ESP_LOGW(TAG_ID, "Identity key missing (%s), seeding defaults",  esp_err_to_name(err));
+        DLOG_WARN("Identity key missing, seeding defaults");
         id_storage_restore_default();
         return ESP_OK;
     }
 
     if (strlen(deviceIdentity.device_id) == 0) {
         ESP_LOGW(TAG_ID, "Stored device_id empty, seeding defaults");
+        DLOG_WARN("Stored device_id empty, seeding defaults");
         id_storage_restore_default();
         return ESP_OK;
     }

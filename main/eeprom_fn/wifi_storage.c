@@ -141,6 +141,7 @@ esp_err_t wifi_storage_save(void)
     err = nvs_open(WIFI_NVS_NAMESPACE, NVS_READWRITE, &handle);
     if (err != ESP_OK) {
         ESP_LOGE(TAG_WIFI, "Failed to open NVS (%s)", esp_err_to_name(err));
+        DLOG_ERROR("WiFi save failed: Failed to open NVS");
         return err;
     }
 
@@ -152,6 +153,7 @@ esp_err_t wifi_storage_save(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG_WIFI, "Failed to write WiFi blob (%s)", esp_err_to_name(err));
         nvs_close(handle);
+        DLOG_ERROR("WiFi save failed: Failed to write blob");
         return err;
     }
 
@@ -162,6 +164,7 @@ esp_err_t wifi_storage_save(void)
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG_WIFI, "NVS commit failed (%s)", esp_err_to_name(err));
+        DLOG_ERROR("WiFi save failed: NVS commit failed");
     } else {
         ESP_LOGI(TAG_WIFI, "WiFi saved to NVS");
         
