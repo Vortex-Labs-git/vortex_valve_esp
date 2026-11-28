@@ -56,6 +56,9 @@ static const char *TAG_SENSOR = "SENSOR";
 static const char *TAG_SYNC = "SYNC";
 static const char *TAG_SCHEDULE = "SCHEDULE";
 
+/* Device log: linked sensor state, so each change is logged once (0 ok, 1 offline, 2 no rule) */
+static int sensor_log_state = 0;
+
 
 int parse_time_str(const char *str) {
     int h = 0, m = 0, s = 0;
@@ -435,7 +438,11 @@ void valve_sync_process(void *pvParameters)
             if (!sensor_online) {
                 target_angle = SENSOR_FAILSAFE_ANGLE;
                 ESP_LOGW(TAG_SENSOR, "Sensor offline -> closing valve (fail safe)");
-                DLOG_ERROR("Sensor offline -> closing valve (fail safe)");
+                
+                if (sensor_log_state != 1) {
+                    DLOG_ERROR("Sensor offline -> closing valve (fail safe)");
+                    sensor_log_state = 1;
+                }
             }
             else if (sdata.sensor_value <= 0.0f) {
                 ESP_LOGI(TAG_SENSOR, "Sensor value %.2f not > 0 - holding position",
@@ -475,8 +482,14 @@ void valve_sync_process(void *pvParameters)
                     ESP_LOGW(TAG_SENSOR,
                              "Sensor value %.2f matches no rule (%d rule(s)) -> closing valve",
                              value, rule_count);
-                    DLOG_ERROR("Sensor value %.2f matches no rule (%d rule(s)) -> closing valve",
-                               value, rule_count);
+                    if (sensor_log_state != 2) {
+                        DLOG_ERROR("Sensor value %.2f matches no rule (%d rule(s)) -> closing valve",
+                                   value, rule_count);
+                        sensor_log_state = 2;
+                    }
+                } else if (sensor_log_state != 0) {
+                    DLOG_INFO("Sensor value back inside the rules");
+                    sensor_log_state = 0;
                 }
             }
 

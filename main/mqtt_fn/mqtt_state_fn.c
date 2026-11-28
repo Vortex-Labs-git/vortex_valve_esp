@@ -103,7 +103,7 @@ void mqtt_handle_cmd_data(const char *data) {
 
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to save schedule enable state to NVS");
-            DLOG_ERROR("Schedule save failed");
+            DLOG_ERROR("Schedule mode save failed");
         }
     }
 

@@ -87,7 +87,9 @@ static void wifi_supervisor_task(void *arg)
                 device_restart("WiFi offline 20 min");
             } else {
                 ESP_LOGW(TAG, "reboot deferred — valve is active");
-                DLOG_WARN("WiFi offline ~20 min, reboot deferred — valve is active");
+                if (strikes == STRIKES_REBOOT) {
+                    DLOG_WARN("WiFi offline ~20 min, reboot deferred — valve is active");
+                }
             }
         }
     }
