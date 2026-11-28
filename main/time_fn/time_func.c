@@ -25,6 +25,7 @@
 #include "esp_log.h"
 
 #include "time_fn/time_func.h"
+#include "log_fn/device_log.h"
 
 #define I2C_PORT I2C_NUM_0
 #define SDA_GPIO 21
@@ -64,6 +65,7 @@ void set_system_time_from_rtc(void)
 
     if (!rtc_get_time(&rtc_time)) {
         ESP_LOGW(TAG_TIME, "RTC read failed");
+        DLOG_WARN("RTC read failed");
         return;
     }
 
@@ -183,6 +185,7 @@ void obtain_time(void *pvParameters)
         update_rtc_after_ntp();
     } else {
         ESP_LOGW(TAG_TIME, "NTP Time sync failed, using default system time");
+        DLOG_WARN("NTP Time sync failed, using default system time");
     }
 
     vTaskDelete(NULL); // Delete task after finishing
