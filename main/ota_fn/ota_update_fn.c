@@ -114,6 +114,7 @@ static void ota_task(void *pvParameter) {
 
     if (!valve_closed) {
         ESP_LOGW(TAG, "Valve not close, deferring OTA");
+        DLOG_WARN("OTA deferred: Valve not closed");
         goto cleanup;
     }
 
