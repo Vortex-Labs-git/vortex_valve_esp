@@ -10,6 +10,7 @@
 #include "ota_fn/ota_update_fn.h"
 #include "mqtt_state_fn.h"
 #include "eeprom_fn/schedule_storage.h"
+#include "log_fn/device_log.h"
 
 
 
@@ -102,6 +103,7 @@ void mqtt_handle_cmd_data(const char *data) {
 
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to save schedule enable state to NVS");
+            DLOG_ERROR("Schedule save failed");
         }
     }
 
