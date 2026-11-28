@@ -532,6 +532,7 @@ void valve_sync_process(void *pvParameters)
             }
 
         } else {
+            sensor_log_state = 0;
             ESP_LOGI(TAG_SYNC, "Sensor mode disable");
         }
 

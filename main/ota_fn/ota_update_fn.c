@@ -32,6 +32,8 @@ static bool ota_running = false;
    so start/fail are logged once per requested version */
 static char ota_failed_version[32] = "";
 
+static char ota_deferred_version[32] = "";
+
 static void ota_log_failed(const char *version, esp_err_t err) {
     if (strcmp(ota_failed_version, version) == 0) return;
 
@@ -114,7 +116,11 @@ static void ota_task(void *pvParameter) {
 
     if (!valve_closed) {
         ESP_LOGW(TAG, "Valve not close, deferring OTA");
-        DLOG_WARN("OTA deferred: Valve not closed");
+        
+        if (strcmp(ota_deferred_version, req->version) != 0) {
+            strlcpy(ota_deferred_version, req->version, sizeof(ota_deferred_version));
+            DLOG_WARN("OTA to v%s deferred: valve not closed", req->version);
+        }
         goto cleanup;
     }
 
