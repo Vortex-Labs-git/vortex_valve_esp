@@ -1,3 +1,6 @@
+#include <string.h>
+#include "esp_wifi.h"
+#include "esp_netif.h"
 #include "sdkconfig.h" 
 #include "esp_log.h"
 #include "cJSON.h"
@@ -13,6 +16,10 @@
 /*---------------------------------------------------------------
  * Configuration Macros
  *--------------------------------------------------------------*/
+
+// Vortex hub: Wi-Fi name starts with this -> use the hub's local broker
+#define HUB_SSID_PREFIX     "Vortex_VHUB"
+#define HUB_BROKER_PORT     1883
 
 // MQTT Broker URI (set in menuconfig)
 #define MQTT_BROKER_URI CONFIG_MQTT_BROKER_URI
@@ -302,6 +309,38 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
 
 }
 
++
+/*===============================================================
+ *                  BROKER SELECTION (Vortex hub or server)
+ *==============================================================*/
+
+/**
+ * @brief True when the valve is on a Vortex hub Wi-Fi ("Vortex_VHUB...")
+ */
+static bool connected_to_hub(void)
+{
+    wifi_ap_record_t ap;
+
+    if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
+        return false;
+    }
+    return strncmp((const char *)ap.ssid, HUB_SSID_PREFIX, strlen(HUB_SSID_PREFIX)) == 0;
+}
+
+/**
+ * @brief "mqtt://<gateway>:1883" (the hub is the Wi-Fi gateway, normally 192.168.4.1)
+ */
+static bool hub_broker_uri(char *out, size_t out_size)
+{
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t ip;
+
+    if (sta == NULL || esp_netif_get_ip_info(sta, &ip) != ESP_OK || ip.gw.addr == 0) {
+        return false;
+    }
+    snprintf(out, out_size, "mqtt://" IPSTR ":%d", IP2STR(&ip.gw), HUB_BROKER_PORT);
+    return true;
+}
 
 
 
@@ -326,15 +365,26 @@ void start_mqtt_client(void)
     ESP_LOGI(TAG, "Base topic: %s", base_topic);
 
     
+    // esp_mqtt_client_config_t mqtt_cfg = {
+    //     .broker.address.uri = MQTT_BROKER_URI,
+    //     .credentials.client_id = deviceIdentity.device_id,
+    //     .broker.verification.certificate = (const char *)_binary_ca_cert_pem_start,
+    //     .network.disable_auto_reconnect = false,
+    //     .session.keepalive = 60,
+    // };
+    // ESP_LOGI("MQTT", "Broker URI = %s", MQTT_BROKER_URI);
+
+    static char hub_uri[48];
+    bool via_hub = connected_to_hub() && hub_broker_uri(hub_uri, sizeof(hub_uri));
     esp_mqtt_client_config_t mqtt_cfg = {
-        .broker.address.uri = MQTT_BROKER_URI,
+        .broker.address.uri = via_hub ? hub_uri : MQTT_BROKER_URI,
         .credentials.client_id = deviceIdentity.device_id,
-        .broker.verification.certificate = (const char *)_binary_ca_cert_pem_start,
+        .broker.verification.certificate = via_hub ? NULL : (const char *)_binary_ca_cert_pem_start,
         .network.disable_auto_reconnect = false,
         .session.keepalive = 60,
     };
+    ESP_LOGI("MQTT", "Broker URI = %s (%s)", mqtt_cfg.broker.address.uri, via_hub ? "Vortex hub" : "server");
 
-    ESP_LOGI("MQTT", "Broker URI = %s", MQTT_BROKER_URI);
     ESP_LOGI("TLS", "CA cert first byte: %02X", _binary_ca_cert_pem_start[0]);
     mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
 
