@@ -22,7 +22,7 @@
 #include <stdbool.h>
 
 #define DEVICE_LOG_MSG_LEN      128
-#define DEVICE_LOG_BUF_LEN      20      /* entries kept until sent; oldest dropped when full */
+#define DEVICE_LOG_BUF_LEN      30      /* entries kept until sent; oldest dropped when full */
 #define DEVICE_LOG_REPEAT_SEC   3600    /* same text again within this time = dropped */
 
 typedef struct {

@@ -232,8 +232,6 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t e
         if (!mqtt_running) {
             mqtt_running = start_mqtt_client();
         }
-
-        led_blink2(&greenLED, 500, 5000);
         
     }
 
