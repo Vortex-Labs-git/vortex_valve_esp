@@ -94,6 +94,14 @@ static bool router_connected = false;
 static bool mqtt_running = false;
 static bool web_running = false;
 
+/**
+ * @brief Supervisor guard: a phone is on the valve's AP, leave Wi-Fi alone
+ *        (overrides the weak default in wifi_supervisor.c)
+ */
+bool wifi_sup_direct_client(void) {
+    return s_ap_client_count > 0;
+}
+
 
 /* ======================================================================== */
 /* ========================== WIFI EVENT HANDLER ========================== */
@@ -136,8 +144,13 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t e
      * Triggered when router connection fails or is lost.
      */
     else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_event_sta_disconnected_t *disc = (wifi_event_sta_disconnected_t *) event_data;
+
+        /* Remember why (sent to the server in the "Offline ..." log once back online) */
+        net_report_wifi_disconnect(disc->reason, router_connected);
+
         router_connected = false;
-        ESP_LOGI(TAG_STA, "Router Disconnected/Not Found.");
+        ESP_LOGI(TAG_STA, "Router Disconnected/Not Found. reason=%d rssi=%d", disc->reason, disc->rssi);
 
         /* Stop MQTT */
         if (mqtt_running) {
@@ -183,7 +196,13 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t e
     else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t* event = (ip_event_got_ip_t*) event_data;
         router_connected = true;
-        ESP_LOGI(TAG_STA, "Connected to Router! IP: " IPSTR, IP2STR(&event->ip_info.ip));
+        ESP_LOGI(TAG_STA, "Connected to Router! IP: " IPSTR " GW: " IPSTR, IP2STR(&event->ip_info.ip), IP2STR(&event->ip_info.gw));
+
+        /* Which AP did we join? Router and extender can share one SSID. */
+        wifi_ap_record_t ap;
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+            ESP_LOGI(TAG_STA, "AP: %s bssid=" MACSTR " ch=%d rssi=%d", (const char *)ap.ssid, MAC2STR(ap.bssid), ap.primary, ap.rssi);
+        }
 
         /**
          * Router connected → Disable AP
@@ -205,10 +224,13 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t e
             web_running = false;
         }
 
+        /* Wi-Fi only, not online yet: 1 s blink.
+           MQTT_EVENT_CONNECTED switches to the 5 s blink (online). */
+        led_blink(&greenLED, 1000);
+
         /* Start MQTT */
         if (!mqtt_running) {
-            start_mqtt_client();
-            mqtt_running = true;
+            mqtt_running = start_mqtt_client();
         }
 
         led_blink2(&greenLED, 500, 5000);
@@ -416,7 +438,7 @@ void wifi_init_smart_mode(void) {
 
     // Start WiFi
     ESP_ERROR_CHECK(esp_wifi_start() );
-
+    esp_wifi_set_ps(WIFI_PS_NONE);
 
 }
 

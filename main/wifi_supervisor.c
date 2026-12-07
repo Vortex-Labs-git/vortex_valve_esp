@@ -6,8 +6,10 @@
 #include "esp_netif.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_mac.h"
 
 #include "log_fn/device_log.h"
+#include "mqtt_fn/mqtt_client_fn.h"
 
 static const char *TAG = "WIFI_SUP______TASK";
 
@@ -15,6 +17,17 @@ static const char *TAG = "WIFI_SUP______TASK";
 #define STRIKES_RECONNECT      2      // ~1 min  → nudge
 #define STRIKES_RESTART_WIFI   6      // ~3 min  → restart the stack
 #define STRIKES_REBOOT         40     // ~20 min → last resort
+
+// Wi-Fi associated + IP, but no MQTT broker connection. Typical behind a
+// Wi-Fi extender: the device stays joined to the extender, but the extender
+// stops forwarding its traffic to the router. Only a fresh join fixes it.
+#define MQTT_STALL_REJOIN        4    // ~2 min  → leave and re-join the AP
+#define MQTT_STALL_RESTART_WIFI  12   // ~6 min  → restart the Wi-Fi stack
+#define MQTT_STALL_REJOIN_EVERY  20   // then re-join every ~10 min
+#define MQTT_STALL_REBOOT        120  // ~60 min → last resort
+
+// TLS needs ~40 KB of free heap; below this a reconnect can fail
+#define LOW_HEAP_WARN_BYTES      30000
 
 static volatile bool s_link_up = false;
 
@@ -38,9 +51,20 @@ bool wifi_link_is_up(void) { return s_link_up; }
 static void wifi_supervisor_task(void *arg)
 {
     int strikes = 0;
+    int mqtt_stall = 0;
+    bool low_heap_logged = false;
+    char issue[64];
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(SUPERVISOR_PERIOD_MS));
+
+        /* Memory running low (leak or fragmentation) -> logged once per boot */
+        uint32_t min_heap = esp_get_minimum_free_heap_size();
+        if (!low_heap_logged && min_heap < LOW_HEAP_WARN_BYTES) {
+            low_heap_logged = true;
+            DLOG_WARN("Low memory: min free heap %lu bytes (now %lu)",
+                      (unsigned long)min_heap, (unsigned long)esp_get_free_heap_size());
+        }
 
         if (wifi_sup_provisioning() || wifi_sup_direct_client()) {
             strikes = 0;
@@ -60,6 +84,47 @@ static void wifi_supervisor_task(void *arg)
             if (strikes) ESP_LOGI(TAG, "link healthy again after %d strikes", strikes);
             strikes = 0;
             s_link_up = true;
+
+            /* ---- Wi-Fi is up: is the broker reachable through it? ---- */
+            if (mqtt_is_connected()) {
+                if (mqtt_stall) {
+                    // the "Offline ..." device log is written by mqtt_client_fn.c on reconnect
+                    ESP_LOGI(TAG, "MQTT back after %d checks", mqtt_stall);
+                }
+                mqtt_stall = 0;
+                continue;
+            }
+
+            mqtt_stall++;
+            ESP_LOGW(TAG, "WiFi up but MQTT offline, stall=%d ap=" MACSTR " ch=%d rssi=%d",
+                     mqtt_stall, MAC2STR(ap.bssid), ap.primary, ap.rssi);
+
+            if (mqtt_stall >= MQTT_STALL_REBOOT) {
+                if (wifi_sup_valve_idle()) {
+                    ESP_LOGE(TAG, "server unreachable ~60 min — rebooting");
+                    vTaskDelay(pdMS_TO_TICKS(200));
+                    device_restart("Server unreachable 60 min");
+                } else if (mqtt_stall == MQTT_STALL_REBOOT) {
+                    DLOG_WARN("Server unreachable ~60 min, reboot deferred — valve is active");
+                }
+
+            } else if (mqtt_stall == MQTT_STALL_REJOIN ||
+                       (mqtt_stall > MQTT_STALL_RESTART_WIFI && mqtt_stall % MQTT_STALL_REJOIN_EVERY == 0)) {
+                ESP_LOGW(TAG, "server unreachable, re-joining WiFi");
+                if (mqtt_stall == MQTT_STALL_REJOIN) {
+                    net_report_last_issue(issue, sizeof(issue));
+                    DLOG_WARN("WiFi up, server unreachable ~2 min (%s, rssi %d), re-joining WiFi", issue, ap.rssi);
+                }
+                esp_wifi_disconnect();      // STA_DISCONNECTED handler stops MQTT and reconnects
+
+            } else if (mqtt_stall == MQTT_STALL_RESTART_WIFI) {
+                ESP_LOGW(TAG, "server unreachable, restarting wifi stack");
+                net_report_last_issue(issue, sizeof(issue));
+                DLOG_WARN("Server unreachable ~6 min (%s), restarting WiFi stack", issue);
+                esp_wifi_stop();
+                vTaskDelay(pdMS_TO_TICKS(500));
+                esp_wifi_start();           // STA_START handler reconnects
+            }
             continue;
         }
 
@@ -73,7 +138,8 @@ static void wifi_supervisor_task(void *arg)
 
         } else if (strikes == STRIKES_RESTART_WIFI) {
             ESP_LOGW(TAG, "restarting wifi stack");
-            DLOG_WARN("WiFi offline ~3 min, restarting WiFi stack");
+            net_report_last_issue(issue, sizeof(issue));
+            DLOG_WARN("WiFi offline ~3 min (%s), restarting WiFi stack", issue);
             esp_wifi_stop();
             vTaskDelay(pdMS_TO_TICKS(500));
             esp_wifi_start();   // STA_START handler reconnects
